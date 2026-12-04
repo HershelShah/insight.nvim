@@ -223,6 +223,10 @@ local function diff_args(unit, context)
 	return args
 end
 
+function M.patch(unit, root)
+	return assert(M.run(diff_args(unit, 3), root))
+end
+
 function M.hunks(unit, root)
 	if unit.hunks then
 		return unit.hunks

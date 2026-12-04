@@ -1,6 +1,8 @@
 local H = { tests = {} }
 
 H.root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
+H.fake_agent = H.root .. "/tests/fake_agent.sh"
+H.missing_agent = "insight-no-such-agent"
 
 function H.test(name, body)
 	table.insert(H.tests, { name = name, fn = body })
@@ -97,6 +99,22 @@ function H.fixture(opts)
 	return repo
 end
 
+function H.with_agent(env, opts, body)
+	local insight = require("insight")
+	insight.setup(vim.tbl_extend("force", { agent = { H.fake_agent } }, opts or {}))
+	for name, value in pairs(env) do
+		vim.env[name] = value
+	end
+	local ok, err = xpcall(body, debug.traceback)
+	insight.setup({ agent = { H.missing_agent }, max_prompt_lines = 1500 })
+	for name in pairs(env) do
+		vim.env[name] = nil
+	end
+	if not ok then
+		error(err, 0)
+	end
+end
+
 function H.review(body, setup, arg)
 	local repo = H.fixture()
 	if setup then
@@ -112,8 +130,31 @@ function H.review(body, setup, arg)
 	end
 end
 
+function H.tmpfile(text)
+	local path = vim.fn.tempname()
+	vim.fn.writefile(vim.split(text, "\n", { plain = true }), path)
+	return path
+end
+
+function H.notices(body)
+	local seen, real_notify = {}, vim.notify
+	vim.notify = function(msg)
+		seen[#seen + 1] = msg
+	end
+	local ok, err = xpcall(body, debug.traceback, seen)
+	vim.notify = real_notify
+	if not ok then
+		error(err, 0)
+	end
+	return seen
+end
+
 function H.press(keys)
 	vim.api.nvim_feedkeys(vim.keycode(keys), "x", false)
+end
+
+function H.wait(condition, msg)
+	H.eq(true, vim.wait(5000, condition, 20), msg or "timed out")
 end
 
 local function buffer_text(buf)
@@ -131,6 +172,10 @@ end
 function H.key_of(session)
 	local position = session.entries[session.entry_index]
 	return session.walks[position.unit_index].steps[position.step_index].hunks[position.hunk_index].hunk.key
+end
+
+function H.cache_files(repo)
+	return vim.fn.glob(require("insight.git").insight_dir(repo.dir) .. "/cache/*.json", false, true)
 end
 
 vim.g.mapleader = ","

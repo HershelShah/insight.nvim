@@ -1,6 +1,7 @@
 local walkthrough = require("insight.walkthrough")
 local render = require("insight.render")
 local review = require("insight.review")
+local agent = require("insight.agent")
 local panes = require("insight.panes")
 
 local M = {}
@@ -67,7 +68,9 @@ local function build(session)
 	session.units = session.squash and { squashed_unit(session) } or session.target.units
 	session.walks = {}
 	for unit_index, unit in ipairs(session.units) do
-		session.walks[unit_index] = walkthrough.load(unit, session.root)
+		local raw = session.generated_walkthroughs[unit]
+		session.walks[unit_index] = raw and walkthrough.build(unit, raw, "generated")
+			or walkthrough.load(unit, session.root)
 	end
 	list_positions(session)
 end
@@ -159,6 +162,8 @@ local function show_code(session)
 	panes.winbar(session)
 end
 
+local generate
+
 local function refresh(session)
 	panes.outline(session)
 	panes.context(session)
@@ -178,6 +183,27 @@ local function find_position(session, from, direction, matches)
 			return index
 		end
 	end
+end
+
+function generate(session, unit)
+	if session.generation_running[unit] then
+		return vim.notify("insight: the walkthrough of " .. unit.title .. " is still generating")
+	end
+	session.generation_running[unit] = true
+	vim.notify("insight: generating the walkthrough of " .. unit.title)
+	agent.generate(unit, session.root, function(raw)
+		session.generation_running[unit] = nil
+		if not raw or M.session ~= session or not vim.tbl_contains(session.units, unit) then
+			return
+		end
+		local current = cur(session)
+		session.generated_walkthroughs[unit] = raw
+		build(session)
+		session.entry_index = current.hunk and session.index[current.hunk.key]
+			or session.starts[current.unit_index .. ":" .. current.step_index]
+			or 1
+		refresh(session)
+	end)
 end
 
 local function toggle_reviewed(session)
@@ -306,6 +332,9 @@ local function pane_keys(session, buf)
 	map("<CR>", jump)
 	map("x", toggle_reviewed)
 	map("s", toggle_squash)
+	map("R", function()
+		generate(session, session.units[cur(session).unit_index])
+	end)
 	map("q", M.close)
 end
 
@@ -321,6 +350,8 @@ function M.open(target, root)
 		squash = state.squash and #target.units > 1,
 		maps = {},
 		entry_index = 1,
+		generated_walkthroughs = {},
+		generation_running = {},
 	}
 	M.session = session
 	build(session)
@@ -390,6 +421,7 @@ function M.close()
 		return
 	end
 	M.session = nil
+	agent.stop()
 	vim.api.nvim_del_augroup_by_id(session.group)
 	for buf in pairs(session.maps) do
 		detach(session, buf)

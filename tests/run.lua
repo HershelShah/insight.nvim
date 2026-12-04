@@ -11,6 +11,7 @@ end
 isolate_from_user_git_config_and_path_tools()
 
 local H = require("tests.helpers")
+require("insight").setup({ agent = { H.missing_agent } })
 
 local function spec_files()
 	local name = arg[1]

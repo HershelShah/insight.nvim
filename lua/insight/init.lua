@@ -3,6 +3,12 @@ local view = require("insight.view")
 
 local M = {}
 
+M.config = { agent = { "claude", "-p" }, max_prompt_lines = 1500 }
+
+function M.setup(opts)
+	M.config = vim.tbl_extend("force", M.config, opts or {})
+end
+
 local function toplevel()
 	local output = git.run({ "rev-parse", "--show-toplevel" }, vim.fn.getcwd())
 	return output and vim.trim(output)

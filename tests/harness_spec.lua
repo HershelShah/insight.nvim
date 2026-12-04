@@ -1,5 +1,9 @@
 local H = require("tests.helpers")
 
+local function read(path)
+	return table.concat(vim.fn.readfile(path), "\n")
+end
+
 H.test("trivial spec passes", function()
 	H.eq(2, 1 + 1)
 end)
@@ -10,6 +14,20 @@ H.test("repo builder makes a git repo with commits", function()
 	local sha = repo:commit("first")
 	H.eq(sha, repo:git("rev-parse", "HEAD"))
 	H.eq(false, vim.startswith(repo.dir, H.root), "repo is outside the plugin dir")
+end)
+
+H.test("fake agent saves stdin and prints the fixture", function()
+	local dir = vim.fn.tempname()
+	vim.fn.mkdir(dir, "p")
+	vim.fn.writefile({ "fixture out" }, dir .. "/out")
+	local result = vim.system({ H.fake_agent }, {
+		stdin = "the prompt",
+		text = true,
+		env = { FAKE_AGENT_STDIN = dir .. "/in", FAKE_AGENT_OUT = dir .. "/out" },
+	}):wait()
+	H.eq(0, result.code)
+	H.eq("fixture out\n", result.stdout)
+	H.eq("the prompt", read(dir .. "/in"))
 end)
 
 H.test("a failing spec makes the runner exit non-zero", function()

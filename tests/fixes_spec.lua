@@ -3,12 +3,26 @@ local git = require("insight.git")
 
 local press, wait = H.press, H.wait
 
+local function has(seen, text)
+	for _, message in ipairs(seen) do
+		if message:find(text, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
 local function walk_json()
 	return vim.json.encode({
 		insight = 1,
 		summary = "sum",
 		steps = { { title = "Text", why = "why", hunks = { { at = "nonl.txt:2" } } } },
 	})
+end
+
+local function regenerate(session)
+	vim.api.nvim_set_current_win(session.outline_win)
+	press("R")
 end
 
 local function desc(buf, lhs)
@@ -185,4 +199,80 @@ H.test("a squashed unit ignores the note of its last commit and is generated", f
 	repo:git("notes", "--ref=insight", "add", "-f", "-m", vim.json.encode(note), repo.c3)
 	local walk = require("insight.walkthrough").load({ base = repo.c1, head = repo.c3, squashed = true }, repo.dir)
 	H.eq("files", walk.source)
+end)
+
+local function generate_with(env)
+	local source, seen
+	H.review(function(session)
+		H.with_agent(env, nil, function()
+			seen = H.notices(function(notices_seen)
+				regenerate(session)
+				wait(function()
+					return session.walks[1].source == "generated" or has(notices_seen, "no walkthrough JSON")
+				end)
+			end)
+			source = session.walks[1].source
+		end)
+	end)
+	return source, seen
+end
+
+H.test("kiro-shaped output (banner, chatter with braces, colour codes) gives a walkthrough", function()
+	local source = generate_with({ FAKE_AGENT_STYLE = "kiro", FAKE_AGENT_OUT = H.tmpfile(walk_json()) })
+	H.eq("generated", source)
+end)
+
+H.test("pretty JSON with a colour reset after every line gives a walkthrough", function()
+	local lines =
+		{ "{", '"insight": 1,', '"steps": [{ "title": "T", "why": "w", "hunks": [{ "at": "nonl.txt:2" }] }]', "}" }
+	local path = H.tmpfile(table.concat(lines, "\27[0m\n") .. "\27[0m")
+	H.eq("generated", (generate_with({ FAKE_AGENT_OUT = path })))
+end)
+
+H.test("prose with braces after the JSON does not hide the walkthrough", function()
+	local source = generate_with({
+		FAKE_AGENT_OUT = H.tmpfile(walk_json()),
+		FAKE_AGENT_TAIL = "Note: `at` uses the {path}:{line} form.",
+	})
+	H.eq("generated", source)
+end)
+
+H.test("plain claude -p style output (JSON only) still works", function()
+	H.eq("generated", (generate_with({ FAKE_AGENT_OUT = H.tmpfile(walk_json()) })))
+end)
+
+H.test("close stops a running agent", function()
+	local pidfile = vim.fn.tempname()
+	H.review(function(session)
+		H.with_agent(
+			{ FAKE_AGENT_OUT = H.tmpfile(walk_json()), FAKE_AGENT_SLEEP = "30", FAKE_AGENT_PID = pidfile },
+			nil,
+			function()
+				regenerate(session)
+				wait(function()
+					return vim.fn.filereadable(pidfile) == 1 and #vim.fn.readfile(pidfile) > 0
+				end)
+				local pid = tonumber(vim.fn.readfile(pidfile)[1])
+				require("insight").close()
+				wait(function()
+					return vim.uv.kill(pid, 0) ~= 0
+				end, "agent still running after close")
+			end
+		)
+	end)
+end)
+
+H.test("the agent runs in the review root, also after :cd", function()
+	local pwdfile = vim.fn.tempname()
+	H.review(function(session, repo)
+		H.with_agent({ FAKE_AGENT_OUT = H.tmpfile(walk_json()), FAKE_AGENT_PWD = pwdfile }, nil, function()
+			vim.fn.chdir(vim.fs.dirname(repo.dir))
+			regenerate(session)
+			wait(function()
+				return session.walks[1].source == "generated"
+			end)
+			H.eq(vim.uv.fs_realpath(repo.dir), vim.uv.fs_realpath(vim.fn.readfile(pwdfile)[1]))
+			vim.fn.chdir(repo.dir)
+		end)
+	end)
 end)
