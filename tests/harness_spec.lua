@@ -30,6 +30,13 @@ H.test("fake agent saves stdin and prints the fixture", function()
 	H.eq("the prompt", read(dir .. "/in"))
 end)
 
+H.test("gh shim serves PR json", function()
+	local file = vim.fn.tempname()
+	vim.fn.writefile({ '{"title":"T"}' }, file)
+	local result = vim.system({ "gh", "pr", "view", "7" }, { text = true, env = { GH_PR_JSON = file } }):wait()
+	H.eq('{"title":"T"}\n', result.stdout)
+end)
+
 H.test("a failing spec makes the runner exit non-zero", function()
 	local spec = vim.fn.tempname() .. "_spec.lua"
 	vim.fn.writefile(

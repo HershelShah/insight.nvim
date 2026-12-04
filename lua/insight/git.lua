@@ -76,11 +76,43 @@ local function default_target(root)
 	return range_target(root, base, head, slug_range(base, head), "origin/HEAD..HEAD")
 end
 
+local function pr_target(root, number)
+	if vim.fn.executable("gh") == 0 then
+		return nil, "gh not found"
+	end
+	local result = vim.system(
+		{ "gh", "pr", "view", number, "--json", "baseRefOid,headRefOid,title,body" },
+		{ cwd = root, text = true }
+	):wait()
+	if result.code ~= 0 then
+		return nil, vim.trim(result.stderr)
+	end
+	local pr = vim.json.decode(result.stdout)
+	local _, err = M.run({ "fetch", "origin", "pull/" .. number .. "/head", pr.baseRefOid }, root)
+	if err then
+		return nil, err
+	end
+	local base
+	base, err = trimmed_output({ "merge-base", pr.baseRefOid, pr.headRefOid }, root)
+	if not base then
+		return nil, err
+	end
+	local target
+	target, err = range_target(root, base, pr.headRefOid, "pr-" .. number, "PR #" .. number .. " " .. pr.title)
+	for _, unit in ipairs(target and target.units or {}) do
+		unit.pr_body = pr.body
+	end
+	return target, err
+end
+
 function M.resolve(arg, root)
 	arg = vim.trim(arg or "")
+	local number = arg:match("^pr%s+(%d+)$")
 	local range_start, range_end = arg:match("^(.-)%.%.(.+)$")
 	if arg == "" then
 		return default_target(root)
+	elseif number then
+		return pr_target(root, number)
 	elseif range_start then
 		local base, err = trimmed_output({ "rev-parse", "--verify", range_start .. "^{commit}" }, root)
 		local head, head_err = trimmed_output({ "rev-parse", "--verify", range_end .. "^{commit}" }, root)

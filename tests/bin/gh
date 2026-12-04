@@ -1,0 +1,8 @@
+#!/bin/sh
+[ -n "$GH_ARGV_FILE" ] && echo "$*" > "$GH_ARGV_FILE"
+if [ "$1 $2" = "pr view" ] && [ -n "$GH_PR_JSON" ]; then
+	cat "$GH_PR_JSON"
+	exit 0
+fi
+echo "gh shim: unsupported: $*" >&2
+exit 1

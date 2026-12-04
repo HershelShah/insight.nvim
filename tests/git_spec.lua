@@ -82,6 +82,58 @@ H.test("resolve: no argument and a clean worktree reviews origin/HEAD..HEAD by c
 	H.eq(repo.c1, target.units[1].base)
 end)
 
+local function with_gh(pr_json, body)
+	local json, argv = vim.fn.tempname(), vim.fn.tempname()
+	vim.fn.writefile({ vim.json.encode(pr_json) }, json)
+	vim.env.GH_PR_JSON, vim.env.GH_ARGV_FILE = json, argv
+	local ok, first_result, second_result = pcall(body)
+	vim.env.GH_PR_JSON, vim.env.GH_ARGV_FILE = nil, nil
+	assert(ok, first_result)
+	return first_result, second_result, vim.fn.readfile(argv)[1]
+end
+
+H.test("resolve: pr N uses gh and fetches the PR head", function()
+	local repo = H.fixture()
+	local target, _, argv = with_gh(
+		{ baseRefOid = repo.c1, headRefOid = repo.c3, title = "Title", body = "PR body" },
+		function()
+			return git.resolve("pr 7", repo.dir)
+		end
+	)
+	H.eq("pr view 7 --json baseRefOid,headRefOid,title,body", argv)
+	H.eq("pr-7", target.slug)
+	H.eq(
+		{ repo.c2, repo.c3 },
+		vim.tbl_map(function(unit)
+			return unit.head
+		end, target.units)
+	)
+	H.eq("PR body", target.units[1].pr_body)
+	H.eq(repo.c3, repo:git("rev-parse", "FETCH_HEAD"))
+end)
+
+H.test("resolve: pr N works when the base commit exists only in origin", function()
+	local repo = H.fixture()
+	local clone = vim.fn.tempname()
+	vim.system({ "git", "clone", "-q", "-b", "main", repo:git("remote", "get-url", "origin"), clone }):wait()
+	local other = setmetatable({ dir = clone }, getmetatable(repo))
+	other:git("config", "user.name", "Test")
+	other:git("config", "user.email", "test@example.com")
+	other:write("moved.txt", "m\n")
+	local base = other:commit("main moved")
+	other:git("push", "-q", "origin", "HEAD:main")
+	H.eq("", vim.system({ "git", "cat-file", "-t", base }, { cwd = repo.dir, text = true }):wait().stdout)
+	local target = with_gh({ baseRefOid = base, headRefOid = repo.c3, title = "T", body = "B" }, function()
+		return git.resolve("pr 7", repo.dir)
+	end)
+	H.eq(
+		{ repo.c2, repo.c3 },
+		vim.tbl_map(function(unit)
+			return unit.head
+		end, target.units)
+	)
+end)
+
 H.test("hunks: add, pure delete, rename, no newline, deleted file", function()
 	local repo = H.fixture()
 	local target = assert(git.resolve(repo.c1 .. ".." .. repo.c3, repo.dir))
@@ -256,6 +308,26 @@ H.test("resolve: no argument in a repo with no commits returns an error", functi
 	repo:write("u.txt", "u\n")
 	local ok, target, err = pcall(git.resolve, "", repo.dir)
 	H.eq(true, ok, "raised")
+	H.eq(nil, target)
+	H.eq("string", type(err))
+end)
+
+H.test("resolve: pr N returns an error when gh is not installed", function()
+	local repo = H.fixture()
+	local path = vim.env.PATH
+	vim.env.PATH = "/nonexistent"
+	local ok, target, err = pcall(git.resolve, "pr 7", repo.dir)
+	vim.env.PATH = path
+	H.eq(true, ok, "raised")
+	H.eq(nil, target)
+	H.eq("string", type(err))
+end)
+
+H.test("resolve: pr N returns an error when the fetch fails", function()
+	local repo = H.fixture()
+	local target, err = with_gh({ baseRefOid = repo.c1, headRefOid = repo.c3, title = "T", body = "B" }, function()
+		return git.resolve("pr 99", repo.dir)
+	end)
 	H.eq(nil, target)
 	H.eq("string", type(err))
 end)
