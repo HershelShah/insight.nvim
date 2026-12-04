@@ -17,6 +17,14 @@ local function trimmed_output(args, cwd)
 	return output and vim.trim(output), err
 end
 
+function M.insight_dir(root)
+	return trimmed_output({ "rev-parse", "--path-format=absolute", "--git-common-dir" }, root) .. "/insight"
+end
+
+function M.note(ref, sha, root)
+	return M.run({ "notes", "--ref=" .. ref, "show", sha }, root)
+end
+
 local function commit_unit(root, rev)
 	local sha, err = trimmed_output({ "rev-parse", "--verify", rev .. "^{commit}" }, root)
 	if not sha then
