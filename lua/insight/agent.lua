@@ -147,4 +147,52 @@ function M.generate(unit, root, on_done)
 	end)
 end
 
+local function hunk_patch(hunk)
+	local lines = {
+		("@@ %s -%d,%d +%d,%d @@"):format(hunk.file, hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count),
+	}
+	vim.list_extend(
+		lines,
+		vim.tbl_map(function(line)
+			return "-" .. line
+		end, hunk.removed)
+	)
+	vim.list_extend(
+		lines,
+		vim.tbl_map(function(line)
+			return "+" .. line
+		end, hunk.added)
+	)
+	return table.concat(lines, "\n")
+end
+
+local function ask_prompt(request)
+	local parts = {
+		"You answer a question from a code reviewer about one hunk. Answer in markdown. Be brief.",
+		"## Summary\n" .. (request.summary or ""),
+		("## Step: %s\n%s"):format(request.step.title, request.step.why),
+		"## Hunk\n" .. hunk_patch(request.hunk),
+		"## Context (new side)\n" .. table.concat(request.context, "\n"),
+	}
+	if request.selection then
+		parts[#parts + 1] = "## Selected lines\n" .. table.concat(request.selection, "\n")
+	end
+	for _, qa in ipairs(request.thread) do
+		parts[#parts + 1] = ("## Earlier question\n**Q:** %s\n**A:** %s"):format(qa.q, vim.trim(qa.a))
+	end
+	parts[#parts + 1] = "## Question\n" .. request.question
+	return table.concat(parts, "\n\n")
+end
+
+function M.ask(request, on_done)
+	run(ask_prompt(request), request.root, function(output, err)
+		local answer = output and vim.trim(output)
+		if not answer or answer == "" then
+			warn(err or "empty answer from the agent")
+			return on_done(nil)
+		end
+		on_done(answer)
+	end)
+end
+
 return M

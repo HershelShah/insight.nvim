@@ -281,8 +281,9 @@ CODE_KEYS = {
 		end,
 		["<leader>ir"] = review_and_next,
 		["<leader>ic"] = feedback.comment,
+		["<leader>ia"] = feedback.ask,
 	},
-	x = { ["<leader>ic"] = feedback.comment },
+	x = { ["<leader>ic"] = feedback.comment, ["<leader>ia"] = feedback.ask },
 }
 
 local function remember_position_for_ctrl_o()
@@ -352,6 +353,7 @@ local function pane_keys(session, buf)
 		generate(session, session.units[cur(session).unit_index])
 	end)
 	map("<leader>ic", feedback.comment)
+	map("<leader>ia", feedback.ask)
 	map("q", M.close)
 end
 
@@ -371,6 +373,7 @@ function M.open(target, root)
 		generated_walkthroughs = {},
 		generation_requested = {},
 		generation_running = {},
+		open_questions = {},
 	}
 	M.session = session
 	build(session)
@@ -454,6 +457,7 @@ function M.close()
 	for buf in pairs(session.maps) do
 		detach(session, buf)
 	end
+	feedback.close(session)
 	if session.code_buf then
 		render.clear(session.code_buf)
 	end

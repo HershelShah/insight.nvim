@@ -97,6 +97,26 @@ H.test("<leader>ic on a binary hunk raises no error", function()
 	end, "HEAD")
 end)
 
+H.test("close works when review.md was reloaded after :bdelete", function()
+	H.review(function(session)
+		vim.api.nvim_set_current_win(session.code_win)
+		press("]h")
+		press(",ic")
+		vim.cmd.stopinsert()
+		local buf = session.review_buf
+		vim.api.nvim_buf_call(buf, function()
+			vim.cmd("write")
+		end)
+		vim.cmd("bdelete " .. buf)
+		vim.cmd("split " .. vim.fn.fnameescape(session.path))
+		H.eq(buf, vim.api.nvim_get_current_buf())
+		local tabs = #vim.api.nvim_list_tabpages()
+		local ok, err = pcall(require("insight").close)
+		H.eq(true, ok, tostring(err))
+		H.eq(tabs - 1, #vim.api.nvim_list_tabpages())
+	end)
+end)
+
 H.test("the cursor in the second of two hunks with the same key selects that hunk", function()
 	local function dup(lines_at)
 		local lines = {}
@@ -168,6 +188,21 @@ H.test("the squashed review diffs merge-base..head, not the main changes merged 
 	end)
 	require("insight").close()
 	assert(ok, err)
+end)
+
+H.test("a change of review.md on disk is reloaded before a question is added", function()
+	local review = require("insight.review")
+	local path = vim.fn.tempname() .. "/review.md"
+	vim.fn.mkdir(vim.fs.dirname(path), "p")
+	vim.fn.writefile({ "# Review", "" }, path)
+	vim.cmd("edit " .. vim.fn.fnameescape(path))
+	vim.fn.writefile({ "# Review", "", "agent wrote this" }, path)
+	local sec = { file = "a.lua", l1 = 1, l2 = 1, key = "abc123" }
+	review.add_question(path, "# Review", sec, "abc1234", "why?")
+	local text = table.concat(vim.fn.readfile(path), "\n")
+	vim.cmd("bwipeout!")
+	H.eq(true, text:find("agent wrote this", 1, true) ~= nil, text)
+	H.eq(true, text:find("why?", 1, true) ~= nil, text)
 end)
 
 H.test("linked worktrees on a detached HEAD get different review dirs", function()
@@ -260,6 +295,26 @@ end)
 
 H.test("plain claude -p style output (JSON only) still works", function()
 	H.eq("generated", (generate_with({ FAKE_AGENT_OUT = H.tmpfile(walk_json()) })))
+end)
+
+H.test("colour codes in an answer do not reach review.md", function()
+	H.review(function(session)
+		H.with_agent({ FAKE_AGENT_STYLE = "kiro", FAKE_AGENT_OUT = H.tmpfile("The line is new.") }, nil, function()
+			vim.api.nvim_set_current_win(session.code_win)
+			press("]h")
+			local real = vim.ui.input
+			vim.ui.input = function(_, callback)
+				callback("Why?")
+			end
+			press(",ia")
+			vim.ui.input = real
+			wait(function()
+				return vim.fn.filereadable(session.path) == 1
+					and table.concat(vim.fn.readfile(session.path), "\n"):find("The line is new.", 1, true) ~= nil
+			end)
+			H.eq(nil, table.concat(vim.fn.readfile(session.path), "\n"):find("\27", 1, true))
+		end)
+	end)
 end)
 
 H.test("close stops a running agent", function()

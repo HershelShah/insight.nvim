@@ -101,6 +101,14 @@ function M.read(path)
 	return parse(lines), lines
 end
 
+local function find(lines, kind, key)
+	for _, section in ipairs(parse(lines)) do
+		if section.kind == kind and section.key == key then
+			return section
+		end
+	end
+end
+
 local function append(lines, title, kind, at, rev, body)
 	local new = {}
 	if #lines == 0 then
@@ -132,6 +140,64 @@ function M.add_comment(path, title, at, rev, quote, filetype)
 		return at_row, new
 	end, true)
 	return row
+end
+
+local function insert_at_end_of_section(lines, section, new)
+	if lines[section.last + 1] and lines[section.last + 1]:find("^### ") then
+		new[#new + 1] = ""
+	end
+	return section.last, new
+end
+
+function M.add_question(path, title, at, rev, text)
+	edit_review_file(path, function(lines)
+		local section = find(lines, "question", at.key)
+		if not section then
+			return append(lines, title, "question", at, rev, { "**Q:** " .. text })
+		end
+		return insert_at_end_of_section(lines, section, { "**Q:** " .. text })
+	end)
+end
+
+function M.add_answer(path, key, text)
+	local found = false
+	edit_review_file(path, function(lines)
+		local section = find(lines, "question", key)
+		found = section ~= nil
+		if section then
+			local new = vim.split(text, "\n", { plain = true })
+			new[1] = "**A:** " .. new[1]
+			return insert_at_end_of_section(lines, section, new)
+		end
+	end)
+	return found
+end
+
+function M.pending(path, key)
+	local sections, lines = M.read(path)
+	local thread, current_pair, open_field = {}, nil, nil
+	for _, section in ipairs(sections) do
+		if section.kind == "question" and section.key == key then
+			for row = section.first + 1, section.last do
+				local question = lines[row]:match("^%*%*Q:%*%* ?(.*)")
+				local answer = lines[row]:match("^%*%*A:%*%* ?(.*)")
+				if question then
+					current_pair, open_field = { q = question, a = "" }, "q"
+					thread[#thread + 1] = current_pair
+				elseif answer and current_pair then
+					current_pair.a, open_field = answer, "a"
+				elseif current_pair then
+					current_pair[open_field] = current_pair[open_field] .. "\n" .. lines[row]
+				end
+			end
+		end
+	end
+	local last = thread[#thread]
+	if last and vim.trim(last.a) == "" then
+		table.remove(thread)
+		return thread, last.q
+	end
+	return thread
 end
 
 function M.counts(path)

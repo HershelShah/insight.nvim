@@ -141,6 +141,9 @@ function M.context(session)
 		vim.list_extend(lines, { "", "### Outdated" })
 		vim.list_extend(lines, outdated)
 	end
+	if hunk and session.open_questions[hunk.key] then
+		lines[#lines + 1] = "**A:** (waiting...)"
+	end
 	set_lines(session.context_buf, lines)
 	vim.api.nvim_win_set_cursor(session.context_win, { 1, 0 })
 end

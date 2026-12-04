@@ -236,6 +236,78 @@ H.test("without an agent the review opens in file order and does not generate", 
 	end)
 end)
 
+local function ask_with(session, question)
+	local real = vim.ui.input
+	vim.ui.input = function(_, callback)
+		callback(question)
+	end
+	press(",ia")
+	vim.ui.input = real
+end
+
+H.test("the ask prompt holds the summary, the step title and why, and the hunk", function()
+	local stdin = vim.fn.tempname()
+	H.review(function(session)
+		H.with_agent({ FAKE_AGENT_OUT = fenced() }, nil, function()
+			regenerate(session)
+			wait(function()
+				return session.walks[1].source == "generated"
+			end)
+			vim.api.nvim_set_current_win(session.code_win)
+			for _ = 1, 6 do
+				local position = session.entries[session.entry_index]
+				if
+					session.walks[position.unit_index].steps[position.step_index].title ~= "Lua"
+					or position.hunk_index == 0
+				then
+					press("]h")
+				end
+			end
+			vim.env.FAKE_AGENT_OUT = H.tmpfile("an answer")
+			vim.env.FAKE_AGENT_STDIN = stdin
+			ask_with(session, "Why?")
+			wait(function()
+				return vim.fn.filereadable(session.path) == 1
+					and table.concat(vim.fn.readfile(session.path), "\n"):find("an answer", 1, true) ~= nil
+			end)
+		end)
+		local sent = table.concat(vim.fn.readfile(stdin), "\n")
+		H.eq(true, sent:find("## Summary\ngenerated summary", 1, true) ~= nil, sent)
+		H.eq(true, sent:find("## Step: Lua\nwhy lua", 1, true) ~= nil, sent)
+		H.eq(true, sent:find("+NEW", 1, true) ~= nil, sent)
+	end)
+end)
+
+H.test("the ask context holds 20 new-side lines on each side of the hunk", function()
+	local stdin = vim.fn.tempname()
+	H.review(function(session)
+		H.with_agent({ FAKE_AGENT_OUT = H.tmpfile("an answer"), FAKE_AGENT_STDIN = stdin }, nil, function()
+			vim.api.nvim_set_current_win(session.code_win)
+			press("]h")
+			ask_with(session, "Why?")
+			wait(function()
+				return vim.fn.filereadable(session.path) == 1
+					and table.concat(vim.fn.readfile(session.path), "\n"):find("an answer", 1, true) ~= nil
+			end)
+		end)
+		local sent = table.concat(vim.fn.readfile(stdin), "\n")
+		local context = sent:match("## Context %(new side%)\n(.-)\n\n## ")
+		local lines = vim.split(context, "\n", { plain = true })
+		H.eq({ "row10", "row50" }, { lines[1], lines[#lines] }, context)
+		H.eq(41, #lines)
+	end, function(repo)
+		local rows = {}
+		for i = 1, 60 do
+			rows[i] = ("row%02d"):format(i)
+		end
+		repo:write("long.txt", table.concat(rows, "\n") .. "\n")
+		repo:commit("long")
+		rows[30] = "EDITED"
+		repo:write("long.txt", table.concat(rows, "\n") .. "\n")
+		repo:commit("edit")
+	end, "HEAD")
+end)
+
 H.test("R while a run of the same unit is in progress starts no second run", function()
 	local count = vim.fn.tempname()
 	H.review(function(session)
