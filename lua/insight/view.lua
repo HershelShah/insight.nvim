@@ -1,5 +1,6 @@
 local walkthrough = require("insight.walkthrough")
 local render = require("insight.render")
+local review = require("insight.review")
 local panes = require("insight.panes")
 
 local M = {}
@@ -161,6 +162,25 @@ local function find_position(session, from, direction, matches)
 	end
 end
 
+local function toggle_reviewed(session)
+	local hunk = cur(session).hunk
+	if hunk then
+		session.reviewed[hunk.key] = not session.reviewed[hunk.key] or nil
+		review.save_state(session.dir, session.reviewed, session.squash)
+		refresh(session)
+	end
+end
+
+local function review_and_next(session)
+	toggle_reviewed(session)
+	go(
+		session,
+		find_position(session, session.entry_index, 1, function(position)
+			return position.hunk and not session.reviewed[position.hunk.key]
+		end)
+	)
+end
+
 local function redraw(session)
 	panes.outline(session)
 	panes.context(session)
@@ -189,6 +209,7 @@ CODE_KEYS = {
 				end)
 			)
 		end,
+		["<leader>ir"] = review_and_next,
 	},
 }
 
@@ -253,15 +274,19 @@ local function pane_keys(session, buf)
 		end, { buffer = buf, nowait = true })
 	end
 	map("<CR>", jump)
+	map("x", toggle_reviewed)
 	map("q", M.close)
 end
 
 function M.open(target, root)
 	M.close()
+	local dir = review.dir(root, target.slug)
+	local state = review.load_state(dir)
 	local session = {
 		root = root,
 		target = target,
-		reviewed = {},
+		dir = dir,
+		reviewed = state.reviewed,
 		maps = {},
 		entry_index = 1,
 	}

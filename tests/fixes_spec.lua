@@ -95,6 +95,19 @@ H.test("the cursor in the second of two hunks with the same key selects that hun
 	end, "HEAD")
 end)
 
+H.test("linked worktrees on a detached HEAD get different review dirs", function()
+	local repo = H.fixture()
+	local dirs = {}
+	for i, rev in ipairs({ "main", "feat" }) do
+		local wt = vim.fn.tempname()
+		repo:git("worktree", "add", "-q", "--detach", wt, rev)
+		vim.fn.writefile({ "x" }, wt .. "/untracked" .. i)
+		local target = assert(git.resolve("", wt))
+		dirs[i] = require("insight.review").dir(wt, target.slug)
+	end
+	H.eq(true, dirs[1] ~= dirs[2])
+end)
+
 H.test("a changed submodule does not make a Working tree review", function()
 	local sub = H.repo()
 	sub:write("s.txt", "s\n")

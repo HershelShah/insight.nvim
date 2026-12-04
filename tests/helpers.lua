@@ -128,4 +128,6 @@ function H.context_text(session)
 	return buffer_text(session.context_buf)
 end
 
+vim.g.mapleader = ","
+
 return H
