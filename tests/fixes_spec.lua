@@ -76,6 +76,27 @@ H.test("a pane buffer cannot be replaced by :edit, so the pane buffers survive",
 	end)
 end)
 
+H.test("<leader>ic on a binary hunk raises no error", function()
+	H.review(function(session)
+		vim.api.nvim_set_current_win(session.code_win)
+		if not session.entries[session.entry_index] or session.entries[session.entry_index].hunk_index == 0 then
+			press("]h")
+		end
+		H.eq(
+			true,
+			session.walks[1].steps[session.entries[session.entry_index].step_index].hunks[session.entries[session.entry_index].hunk_index].hunk.binary
+		)
+		vim.v.errmsg = ""
+		press(",ic")
+		vim.cmd.stopinsert()
+		H.eq("", vim.v.errmsg)
+		H.eq(true, table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("aaa.bin", 1, true) ~= nil)
+	end, function(repo)
+		repo:write("aaa.bin", "a\0b")
+		repo:commit("bin")
+	end, "HEAD")
+end)
+
 H.test("the cursor in the second of two hunks with the same key selects that hunk", function()
 	local function dup(lines_at)
 		local lines = {}

@@ -504,6 +504,27 @@ H.test("a binary file has an outline row and no render", function()
 	end)
 end)
 
+H.test("on a binary hunk <leader>ic quotes nothing and the winbar has no kind", function()
+	review(function(session)
+		in_code(session)
+		for _ = 1, 20 do
+			press("]h")
+		end
+		local position = session.entries[session.entry_index]
+		H.eq(true, session.walks[position.unit_index].steps[position.step_index].hunks[position.hunk_index].hunk.binary)
+		H.eq(false, vim.wo[session.code_win].winbar:find("[", 1, true) ~= nil, vim.wo[session.code_win].winbar)
+		press(",ic")
+		vim.cmd.stopinsert()
+		vim.cmd.write()
+		local text = table.concat(vim.fn.readfile(session.path), "\n")
+		H.eq(true, text:find("img.bin", 1, true) ~= nil, text)
+		H.eq(nil, text:find("```lua", 1, true), text)
+	end, function(repo)
+		repo:write("img.bin", "a\0b")
+		repo:commit("bin")
+	end)
+end)
+
 H.test("an unmatched anchor of a cache entry shows in the outline", function()
 	review(function(session)
 		in_code(session)

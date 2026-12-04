@@ -1,5 +1,6 @@
 local git = require("insight.git")
 local render = require("insight.render")
+local review = require("insight.review")
 
 local M = {}
 
@@ -126,6 +127,20 @@ function M.context(session)
 			related.note and ("  " .. related.note) or ""
 		)
 	end
+	local sections, review_lines = review.read(session.path)
+	local outdated = {}
+	for _, section in ipairs(sections) do
+		if hunk and section.key == hunk.key then
+			lines[#lines + 1] = ""
+			vim.list_extend(lines, vim.list_slice(review_lines, section.first, section.last))
+		elseif step.kind == "overview" and not session.index[section.key] then
+			outdated[#outdated + 1] = review_lines[section.first]
+		end
+	end
+	if #outdated > 0 then
+		vim.list_extend(lines, { "", "### Outdated" })
+		vim.list_extend(lines, outdated)
+	end
 	set_lines(session.context_buf, lines)
 	vim.api.nvim_win_set_cursor(session.context_win, { 1, 0 })
 end
@@ -169,6 +184,7 @@ function M.marks(session)
 		current = hunk,
 		reviewed = session.reviewed,
 		notes = notes,
+		counts = review.counts(session.path),
 		deleted = session.deleted,
 	}
 	render.draw(session.code_buf, M.file_hunks(session.units[position.unit_index], hunk.file), opts)

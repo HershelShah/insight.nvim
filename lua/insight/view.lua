@@ -3,6 +3,7 @@ local render = require("insight.render")
 local review = require("insight.review")
 local agent = require("insight.agent")
 local panes = require("insight.panes")
+local feedback = require("insight.feedback")
 
 local M = {}
 
@@ -279,7 +280,9 @@ CODE_KEYS = {
 			)
 		end,
 		["<leader>ir"] = review_and_next,
+		["<leader>ic"] = feedback.comment,
 	},
+	x = { ["<leader>ic"] = feedback.comment },
 }
 
 local function remember_position_for_ctrl_o()
@@ -348,6 +351,7 @@ local function pane_keys(session, buf)
 	map("R", function()
 		generate(session, session.units[cur(session).unit_index])
 	end)
+	map("<leader>ic", feedback.comment)
 	map("q", M.close)
 end
 
@@ -359,6 +363,7 @@ function M.open(target, root)
 		root = root,
 		target = target,
 		dir = dir,
+		path = dir .. "/review.md",
 		reviewed = state.reviewed,
 		squash = state.squash and #target.units > 1,
 		maps = {},
@@ -411,6 +416,15 @@ function M.open(target, root)
 		group = session.group,
 		callback = function()
 			follow(session)
+		end,
+	})
+	vim.api.nvim_create_autocmd({ "BufWritePost", "FileChangedShellPost" }, {
+		group = session.group,
+		callback = function(event)
+			local name = vim.api.nvim_buf_get_name(event.buf)
+			if name == session.path then
+				feedback.redraw(session)
+			end
 		end,
 	})
 	vim.api.nvim_create_autocmd("WinClosed", {

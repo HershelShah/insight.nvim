@@ -174,6 +174,18 @@ function H.key_of(session)
 	return session.walks[position.unit_index].steps[position.step_index].hunks[position.hunk_index].hunk.key
 end
 
+function H.mark_texts(buf)
+	local texts = {}
+	for _, extmark in
+		ipairs(vim.api.nvim_buf_get_extmarks(buf, require("insight.render").ns, 0, -1, { details = true }))
+	do
+		for _, chunk in ipairs(extmark[4].virt_text or {}) do
+			texts[#texts + 1] = chunk[1]
+		end
+	end
+	return table.concat(texts)
+end
+
 function H.cache_files(repo)
 	return vim.fn.glob(require("insight.git").insight_dir(repo.dir) .. "/cache/*.json", false, true)
 end
