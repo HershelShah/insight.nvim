@@ -139,6 +139,43 @@ function M.build(unit, raw, source)
 	return walk
 end
 
+local EDITED = "edited during review"
+
+function M.update(walk, unit)
+	local live, placed, changed, steps = {}, {}, false, {}
+	for _, hunk in ipairs(unit.hunks) do
+		live[hunk] = true
+	end
+	for _, step in ipairs(walk.steps) do
+		local before = #step.hunks
+		step.hunks = vim.tbl_filter(function(entry)
+			placed[entry.hunk] = live[entry.hunk]
+			return live[entry.hunk]
+		end, step.hunks)
+		changed = changed or #step.hunks < before
+		if #step.hunks > 0 or step.kind == "overview" then
+			steps[#steps + 1] = step
+		end
+	end
+	local other = vim.iter(steps):find(function(step)
+		return step.kind == "other"
+	end)
+	for _, hunk in ipairs(unit.hunks) do
+		if not placed[hunk] then
+			changed = true
+			if not other then
+				other = new_step("Other changes", "other")
+				steps[#steps + 1] = other
+			end
+			other.hunks[#other.hunks + 1] = { hunk = hunk }
+		end
+	end
+	walk.steps = steps
+	if changed and not (walk.stale or ""):find(EDITED, 1, true) then
+		walk.stale = walk.stale and (walk.stale .. ", " .. EDITED) or EDITED
+	end
+end
+
 local function file_order(unit)
 	local steps, by_file = {}, {}
 	for _, hunk in ipairs(unit.hunks) do

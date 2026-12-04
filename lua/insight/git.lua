@@ -246,6 +246,31 @@ function M.hunks(unit, root)
 	return hunks
 end
 
+local function replace_all_fields(target, source)
+	for field in pairs(target) do
+		target[field] = nil
+	end
+	for field, value in pairs(source) do
+		target[field] = value
+	end
+end
+
+function M.rediff(unit, root)
+	local old_hunks_by_key = {}
+	for _, hunk in ipairs(unit.hunks) do
+		old_hunks_by_key[hunk.key] = old_hunks_by_key[hunk.key] or {}
+		table.insert(old_hunks_by_key[hunk.key], hunk)
+	end
+	unit.hunks = nil
+	for index, fresh in ipairs(M.hunks(unit, root)) do
+		local kept = table.remove(old_hunks_by_key[fresh.key] or {}, 1)
+		if kept then
+			replace_all_fields(kept, fresh)
+			unit.hunks[index] = kept
+		end
+	end
+end
+
 function M.blob_matches(unit, path, root)
 	if unit.head == M.WORKTREE then
 		return true

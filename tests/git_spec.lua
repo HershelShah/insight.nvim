@@ -259,3 +259,18 @@ H.test("resolve: no argument in a repo with no commits returns an error", functi
 	H.eq(nil, target)
 	H.eq("string", type(err))
 end)
+
+H.test("rediff drops untracked from a file that was git-added", function()
+	local repo = H.fixture()
+	repo:write("n.lua", "n1\n")
+	local unit = assert(git.resolve("", repo.dir)).units[1]
+	git.hunks(unit, repo.dir)
+	local hunk = vim.iter(unit.hunks):find(function(candidate)
+		return candidate.file == "n.lua"
+	end)
+	H.eq(true, hunk.untracked)
+	repo:git("add", "n.lua")
+	git.rediff(unit, repo.dir)
+	H.eq(true, vim.tbl_contains(unit.hunks, hunk))
+	H.eq(nil, hunk.untracked)
+end)

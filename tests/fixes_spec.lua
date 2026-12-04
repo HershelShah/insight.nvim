@@ -352,3 +352,42 @@ H.test("the agent runs in the review root, also after :cd", function()
 		end)
 	end)
 end)
+
+H.test("rediff keeps the second of two same-key hunks", function()
+	local function dup(ats)
+		local lines = {}
+		for i = 1, 25 do
+			lines[#lines + 1] = "x" .. i
+		end
+		for _, at in ipairs(ats) do
+			table.insert(lines, at, "end")
+		end
+		return table.concat(lines, "\n") .. "\n"
+	end
+	H.review(function(session)
+		vim.api.nvim_set_current_win(session.code_win)
+		local target_index
+		for candidate_index, position in ipairs(session.entries) do
+			if position.hunk and position.hunk.file == "dup.lua" then
+				target_index = candidate_index
+			end
+		end
+
+		for _ = 1, 30 do
+			if session.entry_index ~= target_index then
+				H.press("]h")
+			end
+		end
+		H.eq(target_index, session.entry_index, "reached")
+		local before = session.entries[session.entry_index].hunk
+		vim.cmd("edit " .. session.root .. "/other.txt")
+		vim.api.nvim_buf_set_lines(0, 0, -1, false, { "o2" })
+		vim.cmd("silent write")
+		H.eq(before.new_start, session.entries[session.entry_index].hunk.new_start, "cursor hunk after rediff")
+	end, function(repo)
+		repo:write("dup.lua", dup({}))
+		repo:write("other.txt", "o\n")
+		repo:commit("base")
+		repo:write("dup.lua", dup({ 5, 22 }))
+	end)
+end)

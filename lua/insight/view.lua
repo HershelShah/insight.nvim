@@ -1,3 +1,4 @@
+local git = require("insight.git")
 local walkthrough = require("insight.walkthrough")
 local render = require("insight.render")
 local review = require("insight.review")
@@ -258,6 +259,33 @@ local function redraw(session)
 	panes.marks(session)
 end
 
+local function rediff(session)
+	local current = cur(session)
+	for unit_index, unit in ipairs(session.units) do
+		if unit.head == git.WORKTREE then
+			git.rediff(unit, session.root)
+			walkthrough.update(session.walks[unit_index], unit)
+		end
+	end
+	list_positions(session)
+	local same_hunk_index = current.hunk
+		and find_position(session, 0, 1, function(position)
+			return position.hunk == current.hunk
+		end)
+	if same_hunk_index then
+		session.entry_index = same_hunk_index
+		return redraw(session)
+	end
+	local old_step_index = vim.iter(ipairs(session.walks[current.unit_index].steps)):find(function(_, step)
+		return step == current.step
+	end)
+	session.entry_index = old_step_index and session.starts[current.unit_index .. ":" .. old_step_index] or 1
+	if session.code_buf then
+		render.clear(session.code_buf)
+	end
+	refresh(session)
+end
+
 CODE_KEYS = {
 	n = {
 		["]h"] = function(session)
@@ -429,6 +457,8 @@ function M.open(target, root)
 			local name = vim.api.nvim_buf_get_name(event.buf)
 			if name == session.path then
 				feedback.redraw(session)
+			elseif vim.startswith(name, session.root .. "/") then
+				rediff(session)
 			end
 		end,
 	})
