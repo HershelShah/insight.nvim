@@ -1,6 +1,100 @@
 local H = require("tests.helpers")
 local git = require("insight.git")
 
+local press, wait = H.press, H.wait
+
+local function desc(buf, lhs)
+	return vim.api.nvim_buf_call(buf, function()
+		return vim.fn.maparg(lhs, "n", false, true).desc
+	end)
+end
+
+H.test("a ]h map that a plugin adds late is taken over, and restored on close", function()
+	local group = vim.api.nvim_create_augroup("fake_gitsigns", { clear = true })
+	vim.api.nvim_create_autocmd("BufReadPost", {
+		group = group,
+		callback = function(event)
+			vim.schedule(function()
+				if vim.api.nvim_buf_is_valid(event.buf) then
+					vim.keymap.set("n", "]h", function() end, { buffer = event.buf, desc = "gitsigns" })
+				end
+			end)
+		end,
+	})
+	local ok, err = pcall(H.review, function(session)
+		vim.api.nvim_set_current_win(session.code_win)
+		for _ = 1, 10 do
+			if session.kind ~= "real" then
+				press("]h")
+			end
+		end
+		H.eq("real", session.kind)
+		vim.wait(50)
+		H.eq("gitsigns", desc(session.code_buf, "]h"))
+		vim.api.nvim_set_current_win(session.code_win)
+		vim.api.nvim_exec_autocmds("CursorMoved", {})
+		H.eq("insight", desc(session.code_buf, "]h"))
+		local buf = session.code_buf
+		require("insight").close()
+		H.eq("gitsigns", desc(buf, "]h"))
+	end)
+	vim.api.nvim_del_augroup_by_id(group)
+	assert(ok, err)
+end)
+
+H.test("a pane buffer cannot be replaced by :edit, so the pane buffers survive", function()
+	H.review(function(session)
+		vim.api.nvim_set_current_win(session.context_win)
+		pcall(vim.cmd, "edit a.lua")
+		H.eq(true, vim.api.nvim_buf_is_valid(session.context_buf))
+		vim.api.nvim_set_current_win(session.code_win)
+		vim.v.errmsg = ""
+		press("]h")
+		H.eq("", vim.v.errmsg)
+	end)
+end)
+
+H.test("the cursor in the second of two hunks with the same key selects that hunk", function()
+	local function dup(lines_at)
+		local lines = {}
+		for i = 1, 25 do
+			lines[#lines + 1] = "x" .. i
+		end
+		for _, at in ipairs(lines_at) do
+			table.insert(lines, at, "end")
+		end
+		return table.concat(lines, "\n") .. "\n"
+	end
+	H.review(function(session)
+		vim.api.nvim_set_current_win(session.code_win)
+		local function dup_hunk(position)
+			local entry = session.walks[position.unit_index].steps[position.step_index].hunks[position.hunk_index]
+			return entry and entry.hunk.file == "dup.lua"
+		end
+		for _ = 1, 20 do
+			if not dup_hunk(session.entries[session.entry_index]) then
+				press("]h")
+			end
+		end
+		local first = session.entry_index
+		local next_position = session.entries[first + 1]
+		local next_hunk =
+			session.walks[next_position.unit_index].steps[next_position.step_index].hunks[next_position.hunk_index].hunk
+		H.eq(
+			session.walks[1].steps[session.entries[first].step_index].hunks[session.entries[first].hunk_index].hunk.key,
+			next_hunk.key
+		)
+		vim.api.nvim_win_set_cursor(session.code_win, { next_hunk.new_start, 0 })
+		vim.api.nvim_exec_autocmds("CursorMoved", {})
+		H.eq(first + 1, session.entry_index)
+	end, function(repo)
+		repo:write("dup.lua", dup({}))
+		repo:commit("dup base")
+		repo:write("dup.lua", dup({ 5, 22 }))
+		repo:commit("dup")
+	end, "HEAD")
+end)
+
 H.test("a changed submodule does not make a Working tree review", function()
 	local sub = H.repo()
 	sub:write("s.txt", "s\n")

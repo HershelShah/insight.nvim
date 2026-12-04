@@ -97,4 +97,35 @@ function H.fixture(opts)
 	return repo
 end
 
+function H.review(body, setup, arg)
+	local repo = H.fixture()
+	if setup then
+		setup(repo)
+	end
+	vim.fn.chdir(repo.dir)
+	require("insight").open(arg or "")
+	local view = require("insight.view")
+	local ok, err = xpcall(body, debug.traceback, view.session, repo)
+	require("insight").close()
+	if not ok then
+		error(err, 0)
+	end
+end
+
+function H.press(keys)
+	vim.api.nvim_feedkeys(vim.keycode(keys), "x", false)
+end
+
+local function buffer_text(buf)
+	return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+end
+
+function H.outline_text(session)
+	return buffer_text(session.outline_buf)
+end
+
+function H.context_text(session)
+	return buffer_text(session.context_buf)
+end
+
 return H
