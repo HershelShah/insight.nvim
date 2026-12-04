@@ -164,10 +164,22 @@ end
 
 local generate
 
+local function unit_needs_first_generation(session, unit_index)
+	local unit = session.units[unit_index]
+	return session.walks[unit_index].source == "files"
+		and #unit.hunks > 0
+		and not session.generation_requested[unit]
+		and agent.available()
+end
+
 local function refresh(session)
 	panes.outline(session)
 	panes.context(session)
 	show_code(session)
+	local current = cur(session)
+	if unit_needs_first_generation(session, current.unit_index) then
+		generate(session, session.units[current.unit_index])
+	end
 end
 
 local function go(session, entry_index)
@@ -189,6 +201,7 @@ function generate(session, unit)
 	if session.generation_running[unit] then
 		return vim.notify("insight: the walkthrough of " .. unit.title .. " is still generating")
 	end
+	session.generation_requested[unit] = true
 	session.generation_running[unit] = true
 	vim.notify("insight: generating the walkthrough of " .. unit.title)
 	agent.generate(unit, session.root, function(raw)
@@ -351,6 +364,7 @@ function M.open(target, root)
 		maps = {},
 		entry_index = 1,
 		generated_walkthroughs = {},
+		generation_requested = {},
 		generation_running = {},
 	}
 	M.session = session

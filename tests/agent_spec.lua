@@ -55,6 +55,32 @@ H.test("generated JSON regroups the outline, keeps the cursor hunk and writes th
 	end)
 end)
 
+H.test("a unit with no walkthrough is generated when the user enters it, once", function()
+	local count = vim.fn.tempname()
+	H.with_agent({ FAKE_AGENT_OUT = fenced(), FAKE_AGENT_COUNT = count }, nil, function()
+		H.review(function(session, repo)
+			wait(function()
+				return session.walks[1].source == "generated"
+			end)
+			H.eq("files", session.walks[2].source)
+			vim.api.nvim_set_current_win(session.code_win)
+			for _ = 1, 10 do
+				if session.entries[session.entry_index].unit_index == 1 then
+					press("]]")
+				end
+			end
+			wait(function()
+				return session.walks[2].source == "generated"
+			end)
+			H.eq(2, #cache_files(repo))
+			press("[[")
+			press("]]")
+			vim.wait(300)
+			H.eq(2, #vim.fn.readfile(count), "each unit ran once")
+		end)
+	end)
+end)
+
 H.test("garbage output keeps file order and notifies", function()
 	H.review(function(session, repo)
 		H.with_agent({ FAKE_AGENT_OUT = H.tmpfile("not json at all") }, nil, function()
@@ -203,6 +229,13 @@ H.test("a generate run that ends after s squashed the review does not change the
 	end)
 end)
 
+H.test("without an agent the review opens in file order and does not generate", function()
+	H.review(function(session)
+		H.eq("files", session.walks[1].source)
+		H.eq(nil, next(session.generation_requested))
+	end)
+end)
+
 H.test("R while a run of the same unit is in progress starts no second run", function()
 	local count = vim.fn.tempname()
 	H.review(function(session)
@@ -219,5 +252,22 @@ H.test("R while a run of the same unit is in progress starts no second run", fun
 				return #vim.fn.readfile(count) == 2
 			end)
 		end)
+	end)
+end)
+
+H.test("a unit that has a cache entry starts no run when entered", function()
+	local count = vim.fn.tempname()
+	H.with_agent({ FAKE_AGENT_OUT = fenced(), FAKE_AGENT_COUNT = count }, nil, function()
+		H.review(function(session)
+			wait(function()
+				return session.walks[1].source == "generated"
+			end)
+			require("insight").close()
+			require("insight").open("HEAD")
+			session = require("insight.view").session
+			H.eq("cache", session.walks[1].source)
+			vim.wait(300)
+			H.eq(1, #vim.fn.readfile(count))
+		end, nil, "HEAD")
 	end)
 end)
