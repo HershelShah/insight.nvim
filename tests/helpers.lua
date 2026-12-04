@@ -52,4 +52,49 @@ function H.repo()
 	return self
 end
 
+local function write_initial_files(repo, top)
+	repo:write("a.lua", top .. "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n")
+	repo:write("old.txt", "alpha\nbeta\ngamma\ndelta\n")
+	repo:write("nonl.txt", "x\ny")
+	repo:write("gone.txt", "g1\ng2\n")
+end
+
+local function commit_added_line_deleted_line_rename_with_edit_and_edit_without_final_newline(repo, top, added)
+	repo:write("a.lua", top .. "l1\nl2\n" .. added .. "\nl3\nl4\nl5\nl7\nl8\n")
+	repo:git("mv", "old.txt", "new.txt")
+	repo:write("new.txt", "alpha\nBETA\ngamma\ndelta\n")
+	repo:write("nonl.txt", "x\nz")
+	return repo:commit("c2 main change\n\nbody of c2")
+end
+
+local function commit_line_edit_and_file_deletion(repo, top, added)
+	repo:write("a.lua", top .. "l1\nl2\n" .. added .. "\nl3\nl4\nl5\nl7\nL8\n")
+	vim.fn.delete(repo.dir .. "/gone.txt")
+	return repo:commit("c3 small edit")
+end
+
+local function push_to_bare_origin_with_pull_request_seven(repo)
+	local origin = vim.fn.tempname()
+	vim.fn.mkdir(origin, "p")
+	vim.system({ "git", "init", "-q", "--bare", origin }):wait()
+	repo:git("remote", "add", "origin", origin)
+	repo:git("push", "-q", "origin", "main")
+	repo:git("push", "-q", "origin", "feat:refs/pull/7/head")
+	repo:git("remote", "set-head", "origin", "main")
+end
+
+function H.fixture(opts)
+	opts = opts or {}
+	local top, added = opts.top or "", opts.added or "NEW"
+	local repo = H.repo()
+	write_initial_files(repo, top)
+	local c1 = repo:commit("c1 initial")
+	repo:git("checkout", "-q", "-b", "feat")
+	local c2 = commit_added_line_deleted_line_rename_with_edit_and_edit_without_final_newline(repo, top, added)
+	local c3 = commit_line_edit_and_file_deletion(repo, top, added)
+	push_to_bare_origin_with_pull_request_seven(repo)
+	repo.c1, repo.c2, repo.c3 = c1, c2, c3
+	return repo
+end
+
 return H
