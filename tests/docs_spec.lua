@@ -55,14 +55,26 @@ H.test("every relative link in the Markdown docs resolves to a file", function()
 	end
 end)
 
-H.test(":checkhealth insight reports git and the agent command", function()
+H.test("the health check reports git and a missing agent command", function()
 	local insight = require("insight")
-	local saved = insight.config
+	local saved_config, saved_health = insight.config, vim.health
+	local reports = {}
+	local function collect(level)
+		return function(message)
+			reports[#reports + 1] = level .. ": " .. message
+		end
+	end
 	insight.setup({ agent = { "no-such-agent-binary" } })
-	vim.cmd("checkhealth insight")
-	local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
-	H.eq(true, text:find("git found", 1, true) ~= nil)
-	H.eq(true, text:find("agent command not found: no-such-agent-binary", 1, true) ~= nil)
-	insight.config = saved
-	vim.cmd("bwipeout!")
+	vim.health = {
+		start = collect("start"),
+		ok = collect("ok"),
+		warn = collect("warn"),
+		error = collect("error"),
+		info = collect("info"),
+	}
+	local ok, err = pcall(require("insight.health").check)
+	insight.config, vim.health = saved_config, saved_health
+	assert(ok, err)
+	H.eq(true, vim.tbl_contains(reports, "ok: git found"))
+	H.eq(true, vim.tbl_contains(reports, "warn: agent command not found: no-such-agent-binary"))
 end)
