@@ -113,6 +113,47 @@ H.test("the context pane follows the cursor hunk", function()
 	end)
 end)
 
+H.test("a note gives related links, <CR> opens one and <C-o> returns; unmatched anchors show STALE", function()
+	review(function(session)
+		in_code(session)
+		for _ = 1, 5 do
+			press("]h")
+		end
+		H.eq(true, context_text(session):find("→ a.lua:3  caller", 1, true) ~= nil, context_text(session))
+		H.eq(true, outline_text(session):find("STALE: 1 anchor unmatched", 1, true) ~= nil)
+		H.eq(true, context_text(session):find("**Hunk:** edited", 1, true) ~= nil)
+		vim.api.nvim_set_current_win(session.context_win)
+		for row, text in ipairs(vim.api.nvim_buf_get_lines(session.context_buf, 0, -1, false)) do
+			if vim.startswith(text, "→ ") then
+				vim.api.nvim_win_set_cursor(session.context_win, { row, 0 })
+			end
+		end
+		press("<CR>")
+		H.eq(session.code_win, vim.api.nvim_get_current_win())
+		H.eq({ "a.lua", 3 }, { code(session) })
+		press("<C-o>")
+		H.eq({ "a.lua", 8 }, { code(session) })
+	end, function(repo)
+		local raw = {
+			insight = 1,
+			base = repo.c2,
+			head = repo.c3,
+			summary = "sum",
+			steps = {
+				{
+					title = "Edit",
+					why = "why edit",
+					hunks = { { at = "a.lua:8", note = "edited" }, { at = "zzz.lua:1" } },
+					related = { { at = "a.lua:3", note = "caller" } },
+				},
+			},
+		}
+		local file = vim.fn.tempname()
+		vim.fn.writefile({ vim.json.encode(raw) }, file)
+		repo:git("notes", "--ref", "insight", "add", "-f", "-F", file, repo.c3)
+	end)
+end)
+
 H.test("buffer-local maps are replaced in the review and restored after leaving and after close", function()
 	local called = {}
 	local before, global
@@ -420,5 +461,25 @@ H.test("a binary file has an outline row and no render", function()
 	end, function(repo)
 		repo:write("img.bin", "a\0b")
 		repo:commit("bin")
+	end)
+end)
+
+H.test("an unmatched anchor of a cache entry shows in the outline", function()
+	review(function(session)
+		in_code(session)
+		for _ = 1, 20 do
+			press("]h")
+		end
+		H.eq(true, outline_text(session):find("1 anchor unmatched", 1, true) ~= nil, outline_text(session))
+	end, function(repo)
+		local git = require("insight.git")
+		local unit = assert(git.resolve(repo.c3, repo.dir)).units[1]
+		git.hunks(unit, repo.dir)
+		local wt = require("insight.walkthrough")
+		wt.save_cache(wt.cache_path(unit, repo.dir), {
+			base = unit.base,
+			head = unit.head,
+			steps = { { title = "S", hunks = { { at = "nope.lua:5" } } } },
+		})
 	end)
 end)

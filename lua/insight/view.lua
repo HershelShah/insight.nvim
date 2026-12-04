@@ -192,11 +192,27 @@ CODE_KEYS = {
 	},
 }
 
+local function remember_position_for_ctrl_o()
+	vim.cmd("normal! m'")
+end
+
+local function open_link(session, path, line)
+	vim.api.nvim_set_current_win(session.code_win)
+	remember_position_for_ctrl_o()
+	vim.cmd.edit(vim.fn.fnameescape(session.root .. "/" .. path))
+	local last = vim.api.nvim_buf_line_count(0)
+	vim.api.nvim_win_set_cursor(session.code_win, { math.max(1, math.min(line, last)), 0 })
+end
+
 local function jump(session)
 	local row = vim.api.nvim_win_get_cursor(0)[1]
 	if vim.api.nvim_get_current_buf() == session.outline_buf then
 		go(session, session.rows[row])
 		return
+	end
+	local path, line = vim.api.nvim_get_current_line():match("^→ (.-):(%d+)")
+	if path then
+		open_link(session, path, tonumber(line))
 	end
 end
 

@@ -50,6 +50,10 @@ function M.outline(session)
 	local multiple_units = #session.units > 1
 	add(session.target.title .. (#session.target.units > 1 and ("  %d commits"):format(#session.target.units) or ""))
 	add(("reviewed %d/%d"):format(M.reviewed_total(session), session.total))
+	local stale = session.walks[position.unit_index].stale
+	if stale then
+		add("STALE: " .. stale)
+	end
 	local indent = multiple_units and "  " or ""
 	for unit_index, unit in ipairs(session.units) do
 		if multiple_units then
@@ -112,6 +116,16 @@ function M.context(session)
 	if step.why ~= "" then
 		vim.list_extend(lines, vim.split(step.why, "\n", { plain = true }))
 	end
+	if position.entry and position.entry.note then
+		vim.list_extend(lines, { "", "**Hunk:** " .. position.entry.note })
+	end
+	for _, related in ipairs(step.related) do
+		lines[#lines + 1] = ("→ %s:%d%s"):format(
+			related.path,
+			related.line or 1,
+			related.note and ("  " .. related.note) or ""
+		)
+	end
 	set_lines(session.context_buf, lines)
 	vim.api.nvim_win_set_cursor(session.context_win, { 1, 0 })
 end
@@ -145,9 +159,16 @@ function M.marks(session)
 	if hunk.binary then
 		return
 	end
+	local notes = {}
+	for _, step in ipairs(session.walks[position.unit_index].steps) do
+		for _, entry in ipairs(step.hunks) do
+			notes[entry.hunk.key] = entry.note
+		end
+	end
 	local opts = {
 		current = hunk,
 		reviewed = session.reviewed,
+		notes = notes,
 		deleted = session.deleted,
 	}
 	render.draw(session.code_buf, M.file_hunks(session.units[position.unit_index], hunk.file), opts)
