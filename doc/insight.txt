@@ -1,0 +1,184 @@
+*insight.txt*  Guided review of an agent's change set
+
+==============================================================================
+CONTENTS                                                       *insight-contents*
+
+  1. Introduction ........ |insight-intro|
+  2. Setup ............... |insight-setup|
+  3. Commands ............ |insight-commands|
+  4. Keys ................ |insight-keys|
+  5. Walkthrough ......... |insight-walkthrough|
+  6. review.md ........... |insight-review|
+  7. Storage ............. |insight-storage|
+  8. Git notes ........... |insight-notes|
+  9. Health .............. |insight-health|
+
+==============================================================================
+1. Introduction                                                   *insight-intro*
+
+insight guides you through a change set hunk by hunk and commit by commit,
+with an explanation at each step. It needs Neovim 0.10+ and git. The command
+`gh` is only for `:Insight pr`. The plugin has no other dependency.
+
+The review opens in a new tab. The outline is on the left. The code window is
+at the top right. It shows the real file buffer when the new side equals the
+working tree, else a read-only `insight://<sha7>/<path>` buffer. The context
+pane is at the bottom right. It shows the step text, the hunk note, and the
+sections of review.md for the hunk.
+
+The Markdown documentation is in the `docs/` folder of the plugin: usage.md,
+agents.md, architecture.md and development.md.
+
+==============================================================================
+2. Setup                                                          *insight-setup*
+>lua
+	require("insight").setup({
+		agent = { "claude", "-p" },  -- argv. The prompt goes to stdin.
+		max_prompt_lines = 1500,     -- above this, the prompt has only an index
+	})
+<
+The plugin runs `agent` in the review root, pipes the prompt to stdin, and
+reads stdout. It strips ANSI codes and finds the JSON when text comes before
+or after it. Closing the review kills a running agent. Copyable `agent` values: >lua
+	-- Claude Code
+	agent = { "claude", "-p", "--allowedTools",
+	  "Bash(git diff *),Bash(git show *),Bash(git status *),Read,Grep" }
+	-- Kiro CLI
+	agent = { "kiro-cli", "chat", "--no-interactive" }
+<
+The `--allowedTools` list lets Claude read a unit above `max_prompt_lines`
+(that prompt has no patch, so the agent runs `git diff`). `claude -p` denies a
+tool that needs approval. Kiro needs `--trust-tools=<ids>` for the same. The id
+of its shell tool is unconfirmed, so with Kiro raise `max_prompt_lines`.
+
+The standing instruction for your coding agent is `insight-agent.md`. For
+Claude Code, add `@/path/to/insight/doc/insight-agent.md` to the project
+`CLAUDE.md`. For Kiro CLI, copy it to `AGENTS.md` or `.kiro/steering/insight.md`.
+Unconfirmed: whether headless Kiro loads those files. Unconfirmed: whether Kiro
+prints ANSI codes, a banner or a `> ` prefix. The plugin keeps a `> ` prefix in
+an answer.
+
+`setup()` is optional. The plugin defines no global key. Define one in your
+config, for example with lazy.nvim: >lua
+	{ dir = "~/insight", cmd = "Insight",
+	  keys = { { "<leader>ii", "<cmd>Insight<cr>", desc = "insight" } } }
+<
+==============================================================================
+3. Commands                                                    *insight-commands*
+
+:Insight                                                               *:Insight*
+	With changes in the working tree: review HEAD..working tree, with
+	untracked files. Else review merge-base(origin/HEAD)..HEAD.
+:Insight {rev}
+	Review one commit.
+:Insight {A}..{B}
+	Review the range, one unit for each commit.
+:Insight pr {N}
+	Run `gh pr view` and `git fetch origin pull/N/head`, then review
+	merge-base..head. The plugin never checks out the PR.
+:Insight agent-doc
+	Open the authoring convention (insight-agent.md) in a buffer.
+
+==============================================================================
+4. Keys                                                              *insight-keys*
+
+The keys exist only on the buffers of the review tab. The plugin saves the
+earlier buffer-local maps (for example gitsigns `]h`) and restores them when
+the buffer leaves the code window or the tab closes.
+
+Code buffer ~
+	]h  [h          Next or previous hunk. Crosses files, steps and units.
+	]]  [[          Next or previous step. Crosses units.
+	<leader>ir      Toggle reviewed, then go to the next unreviewed hunk.
+	<leader>ic      Comment on the hunk (visual mode: on the range).
+	<leader>ia      Ask the agent about the hunk (visual mode: the range).
+	<leader>id      Copy the hand-back line to `+`, report the progress.
+
+Outline and context pane ~
+	<CR>            Jump to the row, or open a `→ path:line` link.
+	x               Toggle reviewed.
+	s               Toggle squashed or by-commit.
+	R               Regenerate the walkthrough of the current unit.
+	q               Close the tab.
+	<leader>ic  <leader>ia  <leader>id    As on the code buffer.
+
+review.md buffer ~
+	<leader>ia      Send the unanswered question under the cursor.
+	<leader>id      Copy the hand-back line.
+
+==============================================================================
+5. Walkthrough                                                *insight-walkthrough*
+
+One JSON schema (version 1) for all sources. See `insight-agent.md`, or
+`:Insight agent-doc`.
+
+Sources, in order, for each unit:
+	1. The git note of the unit, when its `base` equals the unit base.
+	   A commit has its note on that commit, in `refs/notes/insight`.
+	   Uncommitted work has its note on `HEAD`, in
+	   `refs/notes/insight-worktree`, with `head` set to `WORKTREE`.
+	   A squashed unit has no note.
+	2. The cache `<git-common-dir>/insight/cache/<diff_hash>.json`.
+	3. A note whose `base` differs, when no cache entry exists.
+	4. The generator: the agent from `setup()`. Its result goes to the cache.
+	5. File order. The review still works.
+
+The plugin generates when you enter a unit that has no walkthrough. A note can
+be stale (base or head mismatch, or an unmatched anchor). A review of the
+working tree is stale after a file changes (`edited during review`). The
+outline then shows `STALE: <reason>`. The plugin never regenerates by itself.
+Press `R` to regenerate.
+
+The plugin writes no file to the working tree. Notes stay in your clone: a
+plain `git push` does not send them. See |insight-notes|.
+
+==============================================================================
+6. review.md                                                      *insight-review*
+
+All comments and Q&A live in `review.md`. It is also the hand-back file. The
+sections for a hunk are found by the key `h:<hunkkey>`, so line shifts do not
+lose them. A section header is: >
+	### [note] path:l1-l2 h:<hunkkey> @<rev>
+<
+The type is `issue`, `suggestion`, `note` or `question`. A fenced quote of the
+lines follows. Change `note` to another type if needed. Write your text, then
+`:w` and `:q`.
+
+Questions: press `<leader>ia`, type one line. The plugin appends `**Q:** ...`
+to the question section of the hunk, asks the agent, and appends `**A:** ...`
+when the answer arrives. A second question on the same hunk sends the earlier
+Q/A pairs again. In the review.md buffer, `<leader>ia` sends the unanswered
+question of the section under the cursor. A section with no hunk of that key
+now shows under "Outdated" in the Overview.
+
+==============================================================================
+7. Storage                                                        *insight-storage*
+
+Under `git rev-parse --git-common-dir`/insight: >
+	cache/<diff_hash>.json      generated walkthroughs
+	<slug>/state.json           reviewed marks and the squash flag
+	<slug>/review.md            comments and Q&A
+<
+The slug is `wt-<branch>` (`wt-<sha7>` on a detached HEAD), `<sha7>`,
+`<a7>..<b7>` or `pr-<N>`.
+
+==============================================================================
+8. Git notes                                                      *insight-notes*
+
+Notes stay in your clone. `git push`, `git push --all` and a PR send only
+branches, never `refs/notes/*`. To check the remote: >
+	git ls-remote origin 'refs/notes/*'
+<
+Only these send notes: an explicit `git push origin refs/notes/insight`,
+`git push --mirror`, or a push rule in your config that matches the ref.
+
+The plugin never changes git config. A rebase or an amend makes new commits,
+and their notes are lost unless you set this once (local, nothing is shared): >
+	git config notes.rewriteRef refs/notes/insight
+<
+==============================================================================
+9. Health                                                         *insight-health*
+
+Run `:checkhealth insight`. It checks Neovim, git, the agent command and `gh`.
+
+ vim:tw=78:ts=8:ft=help:norl:
