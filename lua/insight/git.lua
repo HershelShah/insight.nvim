@@ -242,4 +242,12 @@ function M.hunks(unit, root)
 	return hunks
 end
 
+function M.blob_matches(unit, path, root)
+	if unit.head == M.WORKTREE then
+		return true
+	end
+	local expected_blob = trimmed_output({ "rev-parse", unit.head .. ":" .. path }, root)
+	return expected_blob ~= nil and expected_blob == trimmed_output({ "hash-object", "--", path }, root)
+end
+
 return M

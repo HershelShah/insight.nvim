@@ -209,6 +209,18 @@ H.test("diff_hash: the worktree hash covers untracked content", function()
 	H.eq(true, first_unit.diff_hash ~= second_unit.diff_hash)
 end)
 
+H.test("blob_matches: true when the worktree file equals the new side", function()
+	local repo = H.fixture()
+	local head_unit = assert(git.resolve(repo.c3, repo.dir)).units[1]
+	H.eq(true, git.blob_matches(head_unit, "a.lua", repo.dir))
+	local old_unit = assert(git.resolve(repo.c2, repo.dir)).units[1]
+	H.eq(false, git.blob_matches(old_unit, "a.lua", repo.dir))
+	H.eq(false, git.blob_matches(head_unit, "gone.txt", repo.dir))
+	repo:write("a.lua", "edited\n")
+	H.eq(false, git.blob_matches(head_unit, "a.lua", repo.dir))
+	H.eq(true, git.blob_matches({ head = "WORKTREE" }, "a.lua", repo.dir))
+end)
+
 H.test("note: reads a note from the given notes ref", function()
 	local repo = H.fixture()
 	H.eq(nil, git.note("insight", repo.c3, repo.dir))
@@ -220,6 +232,23 @@ end)
 H.test("insight_dir: under the git common dir", function()
 	local repo = H.fixture()
 	H.eq(vim.uv.fs_realpath(repo.dir .. "/.git") .. "/insight", git.insight_dir(repo.dir))
+end)
+
+H.test("hunks: file names that git quotes come back plain", function()
+	local repo = H.fixture()
+	repo:write('q"uote.txt', "one\n")
+	repo:write("tab\tx.txt", "one\n")
+	repo:commit("quoted names")
+	repo:write('q"uote.txt', "two\n")
+	repo:write("tab\tx.txt", "two\n")
+	repo:write('new "u".txt', "u\n")
+	local unit = assert(git.resolve("", repo.dir)).units[1]
+	local files = vim.tbl_map(function(hunk)
+		return hunk.file
+	end, git.hunks(unit, repo.dir))
+	table.sort(files)
+	H.eq({ 'new "u".txt', 'q"uote.txt', "tab\tx.txt" }, files)
+	H.eq(true, git.blob_matches(unit, 'q"uote.txt', repo.dir))
 end)
 
 H.test("resolve: no argument in a repo with no commits returns an error", function()
