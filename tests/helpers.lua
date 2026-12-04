@@ -128,6 +128,11 @@ function H.context_text(session)
 	return buffer_text(session.context_buf)
 end
 
+function H.key_of(session)
+	local position = session.entries[session.entry_index]
+	return session.walks[position.unit_index].steps[position.step_index].hunks[position.hunk_index].hunk.key
+end
+
 vim.g.mapleader = ","
 
 return H

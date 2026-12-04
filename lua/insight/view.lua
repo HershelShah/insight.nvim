@@ -9,6 +9,24 @@ M.session = nil
 
 local cur = panes.current_position
 
+local function squashed_unit(session)
+	if not session.squashed then
+		local units = session.target.units
+		local messages = vim.tbl_map(function(unit)
+			return unit.message
+		end, units)
+		session.squashed = {
+			base = session.target.base,
+			head = session.target.head,
+			squashed = true,
+			title = session.target.title,
+			message = table.concat(messages, "\n\n"),
+			pr_body = units[1].pr_body,
+		}
+	end
+	return session.squashed
+end
+
 local NO_HUNK_INDEX = 0
 
 local function has_hunk(position)
@@ -46,7 +64,7 @@ local function list_positions(session)
 end
 
 local function build(session)
-	session.units = session.target.units
+	session.units = session.squash and { squashed_unit(session) } or session.target.units
 	session.walks = {}
 	for unit_index, unit in ipairs(session.units) do
 		session.walks[unit_index] = walkthrough.load(unit, session.root)
@@ -181,6 +199,18 @@ local function review_and_next(session)
 	)
 end
 
+local function toggle_squash(session)
+	if #session.target.units < 2 then
+		return
+	end
+	local hunk = cur(session).hunk
+	session.squash = not session.squash
+	review.save_state(session.dir, session.reviewed, session.squash)
+	build(session)
+	session.entry_index = hunk and session.index[hunk.key] or 1
+	refresh(session)
+end
+
 local function redraw(session)
 	panes.outline(session)
 	panes.context(session)
@@ -275,6 +305,7 @@ local function pane_keys(session, buf)
 	end
 	map("<CR>", jump)
 	map("x", toggle_reviewed)
+	map("s", toggle_squash)
 	map("q", M.close)
 end
 
@@ -287,6 +318,7 @@ function M.open(target, root)
 		target = target,
 		dir = dir,
 		reviewed = state.reviewed,
+		squash = state.squash and #target.units > 1,
 		maps = {},
 		entry_index = 1,
 	}

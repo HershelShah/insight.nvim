@@ -3,6 +3,14 @@ local git = require("insight.git")
 
 local press, wait = H.press, H.wait
 
+local function walk_json()
+	return vim.json.encode({
+		insight = 1,
+		summary = "sum",
+		steps = { { title = "Text", why = "why", hunks = { { at = "nonl.txt:2" } } } },
+	})
+end
+
 local function desc(buf, lhs)
 	return vim.api.nvim_buf_call(buf, function()
 		return vim.fn.maparg(lhs, "n", false, true).desc
@@ -95,6 +103,38 @@ H.test("the cursor in the second of two hunks with the same key selects that hun
 	end, "HEAD")
 end)
 
+H.test("the squashed review diffs merge-base..head, not the main changes merged in", function()
+	local repo = H.repo()
+	repo:write("f.txt", "f0\n")
+	repo:write("main.txt", "m1\n")
+	repo:commit("A")
+	repo:git("checkout", "-q", "-b", "feat")
+	repo:write("f.txt", "f1\n")
+	repo:commit("F1")
+	repo:git("checkout", "-q", "main")
+	repo:write("main.txt", "m2 FROM MAIN\n")
+	repo:commit("B")
+	repo:git("checkout", "-q", "feat")
+	repo:git("merge", "-q", "--no-edit", "main")
+	repo:write("f.txt", "f2\n")
+	repo:commit("F2")
+	vim.fn.chdir(repo.dir)
+	require("insight").open("main..feat")
+	local session = require("insight.view").session
+	local ok, err = pcall(function()
+		vim.api.nvim_set_current_win(session.outline_win)
+		press("s")
+		H.eq(true, session.squash)
+		local files = {}
+		for _, entry in ipairs(session.units[1].hunks) do
+			files[#files + 1] = entry.file
+		end
+		H.eq({ "f.txt" }, files)
+	end)
+	require("insight").close()
+	assert(ok, err)
+end)
+
 H.test("linked worktrees on a detached HEAD get different review dirs", function()
 	local repo = H.fixture()
 	local dirs = {}
@@ -136,4 +176,13 @@ H.test("a pure rename of a path that holds ' b/' keeps the new name", function()
 		return entry.file
 	end, git.hunks(unit, repo.dir))
 	H.eq({ "z.txt" }, files)
+end)
+
+H.test("a squashed unit ignores the note of its last commit and is generated", function()
+	local repo = H.fixture()
+	local note = vim.json.decode(walk_json())
+	note.base, note.head = repo.c2, repo.c3
+	repo:git("notes", "--ref=insight", "add", "-f", "-m", vim.json.encode(note), repo.c3)
+	local walk = require("insight.walkthrough").load({ base = repo.c1, head = repo.c3, squashed = true }, repo.dir)
+	H.eq("files", walk.source)
 end)

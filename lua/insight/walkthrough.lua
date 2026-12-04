@@ -154,6 +154,9 @@ local function file_order(unit)
 end
 
 local function note_of_unit(unit, root)
+	if unit.squashed then
+		return nil
+	end
 	local worktree = unit.head == git.WORKTREE
 	local ref, sha = worktree and "insight-worktree" or "insight", worktree and unit.base or unit.head
 	return decode(git.note(ref, sha, root))

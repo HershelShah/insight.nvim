@@ -128,6 +128,31 @@ H.test("the context pane follows the cursor hunk", function()
 	end)
 end)
 
+H.test("s squashes the review into one unit and back, keeping the hunk", function()
+	review(function(session)
+		in_code(session)
+		press("]h")
+		press("]h")
+		local key = session.walks[1].steps[2].hunks[2].hunk.key
+		vim.api.nvim_set_current_win(session.outline_win)
+		press("s")
+		H.eq(1, #session.units)
+		H.eq(
+			key,
+			session.walks[1].steps[session.entries[session.entry_index].step_index].hunks[session.entries[session.entry_index].hunk_index].hunk.key
+		)
+		H.eq(false, outline_text(session):find("▾", 1, true) ~= nil, "the unit level is hidden")
+		local why = session.walks[1].steps[1].why
+		H.eq(true, why:find("c2 main change", 1, true) and why:find("c3 small edit", 1, true) ~= nil, why)
+		press("s")
+		H.eq(2, #session.units)
+		H.eq(
+			key,
+			session.walks[1].steps[session.entries[session.entry_index].step_index].hunks[session.entries[session.entry_index].hunk_index].hunk.key
+		)
+	end)
+end)
+
 H.test("a note gives related links, <CR> opens one and <C-o> returns; unmatched anchors show STALE", function()
 	review(function(session)
 		in_code(session)
