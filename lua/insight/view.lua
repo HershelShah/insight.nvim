@@ -282,6 +282,7 @@ CODE_KEYS = {
 		["<leader>ir"] = review_and_next,
 		["<leader>ic"] = feedback.comment,
 		["<leader>ia"] = feedback.ask,
+		["<leader>id"] = feedback.hand_back,
 	},
 	x = { ["<leader>ic"] = feedback.comment, ["<leader>ia"] = feedback.ask },
 }
@@ -354,6 +355,7 @@ local function pane_keys(session, buf)
 	end)
 	map("<leader>ic", feedback.comment)
 	map("<leader>ia", feedback.ask)
+	map("<leader>id", feedback.hand_back)
 	map("q", M.close)
 end
 

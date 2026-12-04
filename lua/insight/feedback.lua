@@ -106,7 +106,16 @@ local function ask_in_review(session)
 	end
 end
 
-local REVIEW_KEYS = { ["<leader>ia"] = ask_in_review }
+function M.hand_back(session)
+	local line, comments = review.handback(session.path)
+	pcall(vim.fn.setreg, "+", line)
+	vim.fn.setreg('"', line)
+	vim.notify(
+		("insight: %d comments, %d/%d hunks reviewed"):format(comments, panes.reviewed_total(session), session.total)
+	)
+end
+
+local REVIEW_KEYS = { ["<leader>ia"] = ask_in_review, ["<leader>id"] = M.hand_back }
 
 local function open_review(session)
 	vim.fn.mkdir(vim.fs.dirname(session.path), "p")

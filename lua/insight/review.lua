@@ -217,4 +217,12 @@ function M.counts(path)
 	return counts
 end
 
+function M.handback(path)
+	local comment_total = 0
+	for _, hunk_counts in pairs(M.counts(path)) do
+		comment_total = comment_total + hunk_counts.c
+	end
+	return "Address the review in " .. path, comment_total
+end
+
 return M

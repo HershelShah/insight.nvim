@@ -194,6 +194,20 @@ H.test("a failed ask keeps the question in review.md and drops the waiting marke
 	end)
 end)
 
+H.test("<leader>id puts the hand-back line in a register and reports the counts", function()
+	H.review(function(session)
+		on_hunk(session)
+		press(",ir")
+		vim.fn.setreg('"', "")
+		local seen = H.notices(function()
+			press(",id")
+		end)
+		H.eq("Address the review in " .. session.path, vim.fn.getreg('"'))
+		H.eq(true, vim.endswith(session.path, "/review.md") and vim.startswith(session.path, "/"))
+		H.eq({ "insight: 0 comments, 1/6 hunks reviewed" }, seen)
+	end)
+end)
+
 H.test("sections of a hunk that no longer exists are listed as outdated in the Overview", function()
 	H.review(function(session)
 		vim.fn.mkdir(vim.fs.dirname(session.path), "p")
@@ -214,6 +228,27 @@ end)
 local function review_buf(session)
 	return vim.fn.bufnr(session.path)
 end
+
+local function insight_maps(buf)
+	local found = {}
+	for _, message in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+		found[#found + 1] = message.desc == "insight" and message.lhs or nil
+	end
+	return found
+end
+
+H.test("after close the review.md buffer keeps no insight maps", function()
+	local buf
+	H.review(function(session)
+		on_hunk(session)
+		press(",ic")
+		vim.cmd.stopinsert()
+		buf = review_buf(session)
+		H.eq(2, #insight_maps(buf), "the maps are set while the review is open")
+		insight.close()
+		H.eq({}, insight_maps(buf))
+	end)
+end)
 
 H.test("a second ask on a hunk with an open question is refused", function()
 	H.review(function(session)
