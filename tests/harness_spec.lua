@@ -1,0 +1,27 @@
+local H = require("tests.helpers")
+
+H.test("trivial spec passes", function()
+	H.eq(2, 1 + 1)
+end)
+
+H.test("repo builder makes a git repo with commits", function()
+	local repo = H.repo()
+	repo:write("f.txt", "one\n")
+	local sha = repo:commit("first")
+	H.eq(sha, repo:git("rev-parse", "HEAD"))
+	H.eq(false, vim.startswith(repo.dir, H.root), "repo is outside the plugin dir")
+end)
+
+H.test("a failing spec makes the runner exit non-zero", function()
+	local spec = vim.fn.tempname() .. "_spec.lua"
+	vim.fn.writefile(
+		{ 'local H = require("tests.helpers")', 'H.test("boom", function() assert(false, "boom") end)' },
+		spec
+	)
+	local result = vim.system(
+		{ vim.v.progpath, "--headless", "-u", "NONE", "-l", H.root .. "/tests/run.lua", spec },
+		{ text = true }
+	):wait()
+	H.eq(true, result.code ~= 0)
+	H.eq(true, (result.stdout .. result.stderr):find("FAIL boom", 1, true) ~= nil)
+end)
