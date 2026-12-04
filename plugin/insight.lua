@@ -7,4 +7,7 @@ vim.api.nvim_create_user_command("Insight", function(command)
 	require("insight").open(command.args)
 end, {
 	nargs = "*",
+	complete = function(lead)
+		return require("insight").complete(lead)
+	end,
 })

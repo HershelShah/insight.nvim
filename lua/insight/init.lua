@@ -15,6 +15,9 @@ local function toplevel()
 end
 
 function M.open(arg)
+	if vim.trim(arg or "") == "agent-doc" then
+		return vim.cmd.tabedit(vim.fn.fnameescape(vim.api.nvim_get_runtime_file("doc/insight-agent.md", false)[1]))
+	end
 	local root = toplevel()
 	if not root then
 		return vim.notify("insight: not a git repository", vim.log.levels.ERROR)
@@ -28,6 +31,15 @@ end
 
 function M.close()
 	view.close()
+end
+
+function M.complete(lead)
+	local root = toplevel()
+	local refs = root and git.run({ "for-each-ref", "--format=%(refname:short)" }, root) or ""
+	local words = vim.list_extend({ "pr", "agent-doc" }, vim.split(refs, "\n", { trimempty = true }))
+	return vim.tbl_filter(function(word)
+		return vim.startswith(word, lead)
+	end, words)
 end
 
 return M
