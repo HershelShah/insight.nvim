@@ -134,3 +134,7 @@ It checks Neovim, git, the agent command and `gh`.
 | [docs/development.md](docs/development.md) | Tests, formatting, CI |
 | [doc/insight.txt](doc/insight.txt) | The Vim help: `:help insight` |
 | [doc/insight-agent.md](doc/insight-agent.md) | The convention you give to your coding agent |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
